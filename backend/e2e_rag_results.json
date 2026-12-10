@@ -1,0 +1,96 @@
+{
+  "timestamp": "2026-09-03 11:48:45",
+  "llm_model": "openai/gpt-oss-20b",
+  "total_queries": 4,
+  "total_baseline_prompt_tokens": 1682,
+  "total_pso_prompt_tokens": 625,
+  "overall_token_savings_pct": 62.8,
+  "avg_baseline_latency_sec": 1.4,
+  "avg_pso_latency_sec": 1.12,
+  "results_by_query": [
+    {
+      "query_id": 1,
+      "query": "What is the role of backpropagation and loss functions in training neural networks?",
+      "baseline": {
+        "retrieved_chunks_count": 3,
+        "context_char_length": 2263,
+        "prompt_tokens": 529,
+        "completion_tokens": 273,
+        "latency_sec": 2.91,
+        "answer": "Backpropagation and loss functions are the core of training a neural network:\n\n* **Loss function** \u2013 Quantifies the error between the network\u2019s prediction and the true target (e.g., Mean\u202fSquared\u202fError for regression or Cross\u2011Entropy Loss for classification). It provides a single scalar value that the training process seeks to minimize.\n\n* **Backpropagation** \u2013 Uses the chain rule to compute the gradient of that loss with respect to every weight in the network, layer by layer, from the output back to the input. These gradients are then fed to an optimizer (SGD, Adam, etc.) to update the weights in the direction that reduces the loss.\n\nTogether, the loss function defines what \u201cgood\u201d predictions look like, and backpropagation supplies the information needed to adjust the network\u2019s parameters so that the loss decreases."
+      },
+      "pso_optimized": {
+        "retrieved_chunks_count": 1,
+        "context_char_length": 123,
+        "prompt_tokens": 159,
+        "completion_tokens": 232,
+        "latency_sec": 0.83,
+        "token_savings_pct": 69.9,
+        "answer": "Backpropagation applies the chain rule of calculus to calculate gradients layer by layer from the output back to the input.  \nThe role of loss functions is not covered in the provided context."
+      }
+    },
+    {
+      "query_id": 2,
+      "query": "How do transformer architectures and self-attention mechanisms capture semantic dependencies?",
+      "baseline": {
+        "retrieved_chunks_count": 3,
+        "context_char_length": 1969,
+        "prompt_tokens": 446,
+        "completion_tokens": 256,
+        "latency_sec": 1.33,
+        "answer": "Transformer architectures capture semantic dependencies by using self\u2011attention. Self\u2011attention computes dynamic attention weights between every pair of tokens in a sequence, allowing the model to weigh how much each token should influence every other token. This mechanism captures long\u2011range contextual dependencies and lets the transformer process all tokens concurrently, rather than sequentially as in recurrent models. The resulting weighted sums are then passed through feed\u2011forward layers, producing dense vector embeddings that encode semantic relationships."
+      },
+      "pso_optimized": {
+        "retrieved_chunks_count": 1,
+        "context_char_length": 129,
+        "prompt_tokens": 151,
+        "completion_tokens": 96,
+        "latency_sec": 1.21,
+        "token_savings_pct": 66.1,
+        "answer": "Not covered in the context."
+      }
+    },
+    {
+      "query_id": 3,
+      "query": "What causes vanishing and exploding gradients and how can they be mitigated?",
+      "baseline": {
+        "retrieved_chunks_count": 2,
+        "context_char_length": 1465,
+        "prompt_tokens": 394,
+        "completion_tokens": 236,
+        "latency_sec": 0.63,
+        "answer": "Vanishing or exploding gradients arise when the chain\u2011rule products of many layer\u2011wise derivatives become very small or very large, making weight updates ineffective.  \nMitigation strategies mentioned in the context include:  \n\n* **Careful weight initialization** \u2013 choose initial values that keep the scale of activations and gradients stable.  \n* **Batch normalization** \u2013 normalizes layer inputs to reduce internal covariate shift and keep gradients in a reasonable range.  \n* **Residual connections** \u2013 add shortcut paths that allow gradients to flow directly, preventing them from shrinking or blowing up.  \n\nThese techniques help stabilize training in deep networks."
+      },
+      "pso_optimized": {
+        "retrieved_chunks_count": 1,
+        "context_char_length": 135,
+        "prompt_tokens": 158,
+        "completion_tokens": 127,
+        "latency_sec": 1.0,
+        "token_savings_pct": 59.9,
+        "answer": "Not covered in the context."
+      }
+    },
+    {
+      "query_id": 4,
+      "query": "How does dense vector retrieval find relevant text passages for large language models?",
+      "baseline": {
+        "retrieved_chunks_count": 2,
+        "context_char_length": 1171,
+        "prompt_tokens": 313,
+        "completion_tokens": 155,
+        "latency_sec": 0.72,
+        "answer": "Dense vector retrieval finds relevant passages by first mapping each passage (or chunk of text) into a dense vector embedding. When a query or prompt is given, it is also embedded into the same vector space. The system then performs an approximate nearest\u2011neighbor search to locate the embeddings that are closest to the query vector, and returns the corresponding text passages for the language model to use."
+      },
+      "pso_optimized": {
+        "retrieved_chunks_count": 1,
+        "context_char_length": 175,
+        "prompt_tokens": 157,
+        "completion_tokens": 185,
+        "latency_sec": 1.45,
+        "token_savings_pct": 49.8,
+        "answer": "Dense vector retrieval finds relevant passages by encoding each passage into a dense vector embedding and then using approximate nearest\u2011neighbor (ANN) search to locate the embeddings that are closest to a query\u2019s embedding. The retrieved nearest\u2011neighbor passages are then supplied to the large language model for generation."
+      }
+    }
+  ]
+}

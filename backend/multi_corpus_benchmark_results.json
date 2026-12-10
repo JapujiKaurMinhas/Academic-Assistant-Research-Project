@@ -1,0 +1,58 @@
+{
+  "corpus_name": "Module 1 notes for students.pdf",
+  "total_characters": 18000,
+  "total_words": 2915,
+  "queries_count": 4,
+  "baseline": {
+    "parameters": {
+      "chunk_size": 800,
+      "chunk_overlap": 100,
+      "top_k": 3,
+      "similarity_threshold": 0.2,
+      "context_token_budget": 3000
+    },
+    "metrics": {
+      "retrieval_relevance": 0.2301,
+      "semantic_similarity": 0.2339,
+      "context_coverage": 0.7597,
+      "retrieval_quality": 0.3372,
+      "latency_ms": 1727.05,
+      "estimated_tokens": 374,
+      "avg_retrieved_chunks": 1.8,
+      "total_chunks_in_doc": 26,
+      "sample_snippets": [
+        "Concerning the environment, the use of SETs has additional positive implications such as:\n* reduction of the emissions of the greenhouse gases (mainly CO2,NO x) and prevention of t..."
+      ],
+      "cached": false
+    }
+  },
+  "pso_optimized": {
+    "parameters": {
+      "chunk_size": 200,
+      "chunk_overlap": 20,
+      "top_k": 1,
+      "similarity_threshold": 0.51,
+      "context_token_budget": 576
+    },
+    "metrics": {
+      "retrieval_relevance": 0.0,
+      "semantic_similarity": 0.0,
+      "context_coverage": 0.0,
+      "retrieval_quality": 0.0,
+      "latency_ms": 2483.11,
+      "estimated_tokens": 0,
+      "avg_retrieved_chunks": 0.0,
+      "total_chunks_in_doc": 134,
+      "sample_snippets": [],
+      "cached": false
+    }
+  },
+  "comparison": {
+    "retrieval_quality_gain_pct": -100.0,
+    "token_reduction_pct": 100.0,
+    "baseline_tokens": 374,
+    "pso_tokens": 0,
+    "baseline_quality": 0.3372,
+    "pso_quality": 0.0
+  }
+}

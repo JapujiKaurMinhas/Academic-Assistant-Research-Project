@@ -1,0 +1,126 @@
+{
+  "baseline": {
+    "fitness": 0.19832,
+    "quality": 0.4774,
+    "tokens": 499
+  },
+  "against_baseline": {
+    "ga": {
+      "algorithm": "Genetic Algorithm (GA)",
+      "fitness_mean": 0.47278,
+      "fitness_std": 0.01986,
+      "fitness_95ci": [
+        0.44811,
+        0.49744
+      ],
+      "t_statistic": 30.897,
+      "p_value": 6.538197244093585e-06,
+      "p_value_formatted": "< 0.0001",
+      "cohens_d": 13.82,
+      "effect_size": "Extremely Large (d > 2.0)",
+      "significance": "***",
+      "quality_mean": 0.6379,
+      "quality_p_value": 0.00014282726375822676,
+      "tokens_mean": 220
+    },
+    "pso": {
+      "algorithm": "Particle Swarm Optimization (PSO)",
+      "fitness_mean": 0.47482,
+      "fitness_std": 0.11997,
+      "fitness_95ci": [
+        0.32585,
+        0.62378
+      ],
+      "t_statistic": 5.1533,
+      "p_value": 0.006729210650718586,
+      "p_value_formatted": "0.00673",
+      "cohens_d": 2.3,
+      "effect_size": "Extremely Large (d > 2.0)",
+      "significance": "**",
+      "quality_mean": 0.6798,
+      "quality_p_value": 0.0191856195536182,
+      "tokens_mean": 183
+    },
+    "gwo": {
+      "algorithm": "Grey Wolf Optimizer (GWO)",
+      "fitness_mean": 0.45936,
+      "fitness_std": 0.03054,
+      "fitness_95ci": [
+        0.42144,
+        0.49728
+      ],
+      "t_statistic": 19.1128,
+      "p_value": 4.4153692046196494e-05,
+      "p_value_formatted": "< 0.0001",
+      "cohens_d": 8.55,
+      "effect_size": "Extremely Large (d > 2.0)",
+      "significance": "***",
+      "quality_mean": 0.6559,
+      "quality_p_value": 0.0025667979716133176,
+      "tokens_mean": 101
+    },
+    "hybrid": {
+      "algorithm": "Hybrid GA + PSO",
+      "fitness_mean": 0.47218,
+      "fitness_std": 0.06079,
+      "fitness_95ci": [
+        0.3967,
+        0.54766
+      ],
+      "t_statistic": 10.0731,
+      "p_value": 0.000546373837888694,
+      "p_value_formatted": "0.00055",
+      "cohens_d": 4.5,
+      "effect_size": "Extremely Large (d > 2.0)",
+      "significance": "***",
+      "quality_mean": 0.6382,
+      "quality_p_value": 0.009511023709969868,
+      "tokens_mean": 255
+    }
+  },
+  "pairwise": {
+    "pso_vs_ga": {
+      "t_stat": 0.0375,
+      "p_val": 0.9718,
+      "cohens_d": 0.02
+    }
+  },
+  "summary_table": [
+    {
+      "Algorithm": "Genetic Algorithm (GA)",
+      "Fitness (Mean \u00b1 \u03c3)": "0.4728 \u00b1 0.0199",
+      "95% CI": "[0.4481, 0.4974]",
+      "t-stat": "30.90",
+      "p-value": "6.5382e-06 (***)",
+      "Cohen's d": "13.82",
+      "Tokens (Mean)": "220"
+    },
+    {
+      "Algorithm": "Particle Swarm Optimization (PSO)",
+      "Fitness (Mean \u00b1 \u03c3)": "0.4748 \u00b1 0.1200",
+      "95% CI": "[0.3258, 0.6238]",
+      "t-stat": "5.15",
+      "p-value": "6.7292e-03 (**)",
+      "Cohen's d": "2.30",
+      "Tokens (Mean)": "183"
+    },
+    {
+      "Algorithm": "Grey Wolf Optimizer (GWO)",
+      "Fitness (Mean \u00b1 \u03c3)": "0.4594 \u00b1 0.0305",
+      "95% CI": "[0.4214, 0.4973]",
+      "t-stat": "19.11",
+      "p-value": "4.4154e-05 (***)",
+      "Cohen's d": "8.55",
+      "Tokens (Mean)": "101"
+    },
+    {
+      "Algorithm": "Hybrid GA + PSO",
+      "Fitness (Mean \u00b1 \u03c3)": "0.4722 \u00b1 0.0608",
+      "95% CI": "[0.3967, 0.5477]",
+      "t-stat": "10.07",
+      "p-value": "5.4637e-04 (***)",
+      "Cohen's d": "4.50",
+      "Tokens (Mean)": "255"
+    }
+  ]
+}

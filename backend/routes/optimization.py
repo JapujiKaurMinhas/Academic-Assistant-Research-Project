@@ -13,7 +13,7 @@ from models.experiment import OptimizationExperiment
 from models.processed_document import ProcessedDocument
 from services.document_service import extract_text_from_pdf
 from optimization.search_space import SearchSpace
-from optimization.fitness import FitnessWeights
+from optimization.fitness import FitnessEvaluator, FitnessWeights
 from optimization.evaluation import RetrievalEvaluator, DEFAULT_BENCHMARK_DOCUMENT
 from optimization.experiment_runner import ExperimentRunner, ALGORITHM_MAP
 from optimization.sensitivity import SensitivityAnalyzer

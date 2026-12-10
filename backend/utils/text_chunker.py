@@ -13,19 +13,40 @@ except ImportError:
     CHUNK_SIZE = 8000
     CHUNK_OVERLAP = 800
 
+class TFIDFEmbeddingFallback:
+    """Fast, zero-dependency embedding fallback using sklearn HashingVectorizer."""
+    def __init__(self, n_features=384):
+        from sklearn.feature_extraction.text import HashingVectorizer
+        self.vectorizer = HashingVectorizer(n_features=n_features, alternate_sign=False)
+        
+    def encode(self, texts, show_progress_bar=False, convert_to_tensor=False):
+        import numpy as np
+        single = isinstance(texts, str)
+        if single:
+            texts = [texts]
+        vecs = self.vectorizer.transform(texts).toarray()
+        norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        vecs = vecs / norms
+        return vecs[0] if single else vecs
+
 # Global cached embedding model for semantic chunking
 _embedding_model = None
 
 def get_embedding_model():
-    """Lazy load and cache the sentence-transformers model to optimize startup time."""
+    """Lazy load and cache the sentence-transformers model to optimize startup time, with fallback."""
     global _embedding_model
     if _embedding_model is None:
-        print("--- Loading SentenceTransformer('all-MiniLM-L6-v2') for semantic chunking... ---")
-        from sentence_transformers import SentenceTransformer
-        # Disable tokenizers parallelism warning
-        os.environ["TOKENIZERS_PARALLELISM"] = "false"
-        _embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
-        print("--- SentenceTransformer loaded successfully ---")
+        try:
+            print("--- Loading SentenceTransformer('all-MiniLM-L6-v2') for semantic chunking... ---")
+            # Disable tokenizers parallelism warning
+            os.environ["TOKENIZERS_PARALLELISM"] = "false"
+            from sentence_transformers import SentenceTransformer
+            _embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
+            print("--- SentenceTransformer loaded successfully ---")
+        except Exception as e:
+            print(f"--- Warning: Could not initialize SentenceTransformer ({e}). Using fast vector fallback. ---")
+            _embedding_model = TFIDFEmbeddingFallback()
     return _embedding_model
 
 def split_into_sentences(text: str, max_sentence_len: int = 3500) -> list:

@@ -13,7 +13,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     from config import LLM_MODEL_VERSATILE
 except ImportError:
-    LLM_MODEL_VERSATILE = "groq/compound"
+    LLM_MODEL_VERSATILE = "qwen/qwen3.8-27b"
 
 client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
 

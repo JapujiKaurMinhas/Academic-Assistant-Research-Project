@@ -73,21 +73,43 @@ class RetrievalEvaluator:
         # Internal caches:
         # 1. (chunk_size, chunk_overlap) -> (chunks_list, chunks_embeddings)
         self._chunk_cache: Dict[Tuple[int, int], Tuple[List[str], np.ndarray]] = {}
-        # 2. (chunk_size, chunk_overlap, top_k, threshold, budget) -> evaluated_metrics_dict
+        # 2. text_string -> embedding_vector
+        self._text_embed_cache: Dict[str, np.ndarray] = {}
+        # 3. (chunk_size, chunk_overlap, top_k, threshold, budget) -> evaluated_metrics_dict
         self._eval_cache: Dict[Tuple[int, int, int, float, int], Dict[str, Any]] = {}
 
     def get_or_create_chunks(self, chunk_size: int, chunk_overlap: int) -> Tuple[List[str], np.ndarray]:
-        key = (int(chunk_size), int(chunk_overlap))
+        # Quantize to step of 64 for chunk_size and 32 for overlap to maximize cache efficiency
+        q_size = max(200, int(round(chunk_size / 64.0) * 64))
+        q_overlap = max(0, min(q_size // 2, int(round(chunk_overlap / 32.0) * 32)))
+        key = (q_size, q_overlap)
         if key in self._chunk_cache:
             return self._chunk_cache[key]
 
         # Use the application's real chunking engine
-        chunks = split_text_into_chunks(self.text, chunk_size=chunk_size, overlap=chunk_overlap)
+        chunks = split_text_into_chunks(self.text, chunk_size=q_size, overlap=q_overlap)
         if not chunks:
-            chunks = [self.text[:chunk_size]] if self.text else ["Empty document"]
+            chunks = [self.text[:q_size]] if self.text else ["Empty document"]
 
-        # Vectorize chunks
-        embeddings = self.model.encode(chunks, show_progress_bar=False)
+        # Cache individual text embeddings so we don't re-encode identical segments
+        missing_texts = []
+        missing_indices = []
+        embeddings = [None] * len(chunks)
+
+        for i, c in enumerate(chunks):
+            if c in self._text_embed_cache:
+                embeddings[i] = self._text_embed_cache[c]
+            else:
+                missing_indices.append(i)
+                missing_texts.append(c)
+
+        if missing_texts:
+            new_embs = self.model.encode(missing_texts, show_progress_bar=False)
+            for idx, emb in zip(missing_indices, new_embs):
+                self._text_embed_cache[chunks[idx]] = emb
+                embeddings[idx] = emb
+
+        embeddings = np.array(embeddings)
         self._chunk_cache[key] = (chunks, embeddings)
         return chunks, embeddings
 
@@ -103,11 +125,11 @@ class RetrievalEvaluator:
         Executes real vector retrieval for the candidate parameters and computes measurable metrics.
         """
         cache_key = (
-            int(chunk_size),
-            int(chunk_overlap),
+            max(200, int(round(chunk_size / 64.0) * 64)),
+            max(0, int(round(chunk_overlap / 32.0) * 32)),
             int(top_k),
-            round(float(similarity_threshold), 3),
-            int(context_token_budget)
+            round(float(similarity_threshold), 2),
+            int(round(context_token_budget / 50.0) * 50)
         )
         if cache_key in self._eval_cache:
             res = dict(self._eval_cache[cache_key])

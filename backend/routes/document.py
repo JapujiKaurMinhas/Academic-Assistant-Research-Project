@@ -2,8 +2,9 @@ import os
 import uuid
 import asyncio
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, BackgroundTasks
-from sqlmodel import Session
-from database.db import get_session
+from sqlmodel import Session, select
+from database.db import get_session, engine
+from models.processed_document import ProcessedDocument
 from pydantic import BaseModel
 from services.document_service import extract_text_from_pdf
 from services.ai_service import generate_document_intel, async_generate_document_intel
@@ -45,7 +46,7 @@ class DocumentInfo(BaseModel):
 class DocumentListResponse(BaseModel):
     documents: List[DocumentInfo]
 
-async def process_document_task(task_id: str, text: str, filename: str, session: Session):
+async def process_document_task(task_id: str, text: str, filename: str):
     """Background task worker that calls the optimized async synthesis engine and reports progress."""
     tasks_progress[task_id] = {
         "status": "processing",
@@ -62,13 +63,14 @@ async def process_document_task(task_id: str, text: str, filename: str, session:
             tasks_progress[task_id]["phase"] = phase
 
     try:
-        # Call the optimized async core synthesis engine
-        summary, key_points = await async_generate_document_intel(
-            text=text, 
-            filename=filename, 
-            session=session, 
-            progress_callback=progress_callback
-        )
+        # Call the optimized async core synthesis engine using a dedicated DB session
+        with Session(engine) as session:
+            summary, key_points = await async_generate_document_intel(
+                text=text, 
+                filename=filename, 
+                session=session, 
+                progress_callback=progress_callback
+            )
         
         # Store final completion result
         tasks_progress[task_id] = {
@@ -102,8 +104,10 @@ async def upload_pdf(
     session: Session = Depends(get_session)
 ):
     """Uploads a PDF, extracts text, and triggers AI insights generation in the background."""
-    if not file.filename.endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+    lower_fn = file.filename.lower()
+    allowed_exts = (".pdf", ".txt", ".md")
+    if not any(lower_fn.endswith(ext) for ext in allowed_exts):
+        raise HTTPException(status_code=400, detail="Only PDF, TXT, and Markdown (.md) files are supported.")
     
     print(f"--- Initiating Async Upload: {file.filename} ---")
     content = await file.read()
@@ -119,17 +123,20 @@ async def upload_pdf(
         f.write(content)
         
     # Extract text (run in thread pool to prevent blocking the FastAPI async event loop)
-    extracted_text = await asyncio.to_thread(extract_text_from_pdf, content)
+    if lower_fn.endswith(".pdf"):
+        extracted_text = await asyncio.to_thread(extract_text_from_pdf, content)
+    else:
+        extracted_text = content.decode("utf-8", errors="ignore").strip()
     
     if not extracted_text or len(extracted_text) < 10:
         extracted_text = f"Warning: The document '{file.filename}' appears to be empty or contains only images."
         
-    if "Error" in extracted_text:
+    if "Error" in extracted_text and lower_fn.endswith(".pdf"):
         raise HTTPException(status_code=500, detail=extracted_text)
         
     # Generate task ID and launch background worker
     task_id = str(uuid.uuid4())
-    background_tasks.add_task(process_document_task, task_id, extracted_text, file.filename, session)
+    background_tasks.add_task(process_document_task, task_id, extracted_text, file.filename)
     
     # Log usage event
     log_event(session, "upload")
@@ -156,17 +163,39 @@ async def get_existing_document_intel(
             return f.read()
             
     content = await asyncio.to_thread(read_file)
-    extracted_text = await asyncio.to_thread(extract_text_from_pdf, content)
+    lower_fn = filename.lower()
+    if lower_fn.endswith(".pdf"):
+        extracted_text = await asyncio.to_thread(extract_text_from_pdf, content)
+    else:
+        extracted_text = content.decode("utf-8", errors="ignore").strip()
     
-    if not extracted_text or "Error" in extracted_text:
-        raise HTTPException(status_code=500, detail="Failed to extract text from PDF.")
+    if not extracted_text or ("Error" in extracted_text and lower_fn.endswith(".pdf")):
+        raise HTTPException(status_code=500, detail="Failed to extract text from document.")
         
     task_id = str(uuid.uuid4())
-    background_tasks.add_task(process_document_task, task_id, extracted_text, filename, session)
+    background_tasks.add_task(process_document_task, task_id, extracted_text, filename)
     
     log_event(session, "generate_notes")
     
     return AsyncTaskResponse(task_id=task_id, filename=filename)
+
+@router.get("/notes", response_model=UploadResponse)
+def get_cached_notes(filename: str, session: Session = Depends(get_session)):
+    """Returns previously generated summary and study notes for a document if available in cache."""
+    doc = session.exec(select(ProcessedDocument).where(ProcessedDocument.filename == filename)).first()
+    if not doc:
+        base = os.path.basename(filename)
+        doc = session.exec(select(ProcessedDocument).where(ProcessedDocument.filename == base)).first()
+        
+    if doc and (doc.summary or doc.key_points):
+        return UploadResponse(
+            filename=doc.filename,
+            text=doc.extracted_text or "",
+            summary=doc.summary or "Summary not available.",
+            key_points=doc.key_points or "Study notes not available.",
+            status="completed"
+        )
+    raise HTTPException(status_code=404, detail=f"No cached notes found for '{filename}'. Click Regenerate to analyze.")
 
 class YoutubeRequest(BaseModel):
     url: str
@@ -183,7 +212,7 @@ async def generate_youtube_intel(
         raise HTTPException(status_code=400, detail="Failed to extract transcript. Make sure the video has closed captions/subtitles enabled.")
         
     task_id = str(uuid.uuid4())
-    background_tasks.add_task(process_document_task, task_id, extracted_text, req.url, session)
+    background_tasks.add_task(process_document_task, task_id, extracted_text, req.url)
     
     log_event(session, "generate_notes")
     
@@ -213,7 +242,7 @@ async def get_task_status(task_id: str):
 
 @router.get("/list", response_model=DocumentListResponse)
 def list_documents():
-    """Returns a list of all uploaded PDF documents from the uploads directory."""
+    """Returns a list of all uploaded documents from the uploads directory."""
     current_dir = os.path.dirname(os.path.abspath(__file__))
     upload_dir = os.path.join(os.path.dirname(current_dir), "uploads")
     
@@ -222,8 +251,9 @@ def list_documents():
     
     import datetime
     docs = []
+    allowed_exts = (".pdf", ".txt", ".md")
     for f in os.listdir(upload_dir):
-        if f.endswith(".pdf"):
+        if any(f.lower().endswith(ext) for ext in allowed_exts):
             path = os.path.join(upload_dir, f)
             stats = os.stat(path)
             docs.append(DocumentInfo(
@@ -235,21 +265,29 @@ def list_documents():
     return DocumentListResponse(documents=docs)
 
 @router.delete("/delete")
-def delete_document(filename: str):
-    """Deletes a previously uploaded PDF document from the uploads directory."""
+def delete_document(filename: str, session: Session = Depends(get_session)):
+    """Deletes a previously uploaded document from the uploads directory and database cache."""
     safe_filename = os.path.basename(filename)
-    if not safe_filename.endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files can be deleted.")
+    allowed_exts = (".pdf", ".txt", ".md")
+    if not any(safe_filename.lower().endswith(ext) for ext in allowed_exts):
+        raise HTTPException(status_code=400, detail="Only supported files can be deleted.")
     
     current_dir = os.path.dirname(os.path.abspath(__file__))
     upload_dir = os.path.join(os.path.dirname(current_dir), "uploads")
     file_path = os.path.join(upload_dir, safe_filename)
     
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="File not found.")
-    
+    if os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to delete file: {str(e)}")
+            
     try:
-        os.remove(file_path)
-        return {"message": f"'{safe_filename}' has been deleted successfully."}
+        cached = session.exec(select(ProcessedDocument).where(ProcessedDocument.filename == safe_filename)).first()
+        if cached:
+            session.delete(cached)
+            session.commit()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete file: {str(e)}")
+        print(f"Error removing cached document from db: {e}")
+        
+    return {"message": f"'{safe_filename}' has been deleted successfully."}

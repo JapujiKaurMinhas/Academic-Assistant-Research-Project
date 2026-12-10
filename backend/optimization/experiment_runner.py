@@ -38,6 +38,23 @@ class ExperimentRunner:
         self.constraints = ConstraintHandler(self.space)
         self.fitness = FitnessEvaluator(weights or FitnessWeights())
 
+    @staticmethod
+    def normalize_algorithm_name(name: str) -> str:
+        s = (name or "").lower().replace("-", "").replace("_", "").replace(" ", "")
+        if "baseline" in s:
+            return "baseline"
+        if "hybrid" in s:
+            return "hybrid"
+        if "nsga" in s:
+            return "nsga2"
+        if "pso" in s or "particle" in s or "swarm" in s:
+            return "pso"
+        if "gwo" in s or "wolf" in s or "grey" in s or "gray" in s:
+            return "gwo"
+        if "ga" in s or "genetic" in s:
+            return "ga"
+        return "ga"
+
     def run_single(
         self,
         algorithm_name: str,
@@ -46,15 +63,7 @@ class ExperimentRunner:
         random_seed: int = 42,
         **algo_kwargs
     ) -> OptimizerResult:
-        algo_key = algorithm_name.lower().replace("-", "").replace("_", "").replace(" ", "")
-        matched_key = None
-        for k in ALGORITHM_MAP:
-            if k in algo_key:
-                matched_key = k
-                break
-        if not matched_key:
-            matched_key = "ga"
-
+        matched_key = self.normalize_algorithm_name(algorithm_name)
         cls = ALGORITHM_MAP[matched_key]
         optimizer: BaseOptimizer = cls(
             search_space=self.space,

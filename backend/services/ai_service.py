@@ -142,6 +142,37 @@ def generate_explanation(prompt: str, context: str = ""):
     except Exception as e:
         return f"Error communicating with AI service: {str(e)}"
 
+def parse_intel_sections(full_text: str):
+    """
+    Robustly parses model output into (summary, key_points).
+    Handles markdown headers, bold headers, section breaks, and lists.
+    """
+    if not full_text:
+        return "", ""
+        
+    if "---SECTION_BREAK---" in full_text:
+        parts = full_text.split("---SECTION_BREAK---", 1)
+        return parts[0].strip(), parts[1].strip()
+        
+    pattern = re.compile(
+        r'(?:^|\n)\s*(?:[-*_]{3,}\s*)?(?:#{1,4}\s+|\*\*)?(?:2\.\s*)?(?:CORE CONCEPT NOTES|KEY STUDY POINTS|KEY POINTS|STUDY NOTES|CONCEPT NOTES)(?:\*\*)?:?\s*\n',
+        re.IGNORECASE
+    )
+    m = pattern.search(full_text)
+    if m:
+        summary_part = full_text[:m.start()].strip()
+        key_points_part = full_text[m.start():].strip()
+        return summary_part, key_points_part
+        
+    for phrase in ["core concept notes", "key study points", "key points", "study notes"]:
+        idx = full_text.lower().find(phrase)
+        if idx != -1:
+            line_start = full_text.rfind('\n', 0, idx)
+            split_idx = line_start if line_start != -1 else idx
+            return full_text[:split_idx].strip(), full_text[split_idx:].strip()
+            
+    return full_text.strip(), "Key study points have been integrated into the summary above."
+
 def generate_document_intel(text: str, filename: str = None, session: Session = None):
     """
     Generates both summary and key points for a document (Synchronous Version).
@@ -181,16 +212,7 @@ Content:
             ]
             
             full_text = call_groq_with_retries(messages, model=LLM_MODEL_INTEL, temperature=0.3)
-            
-            # Parse output
-            if "---SECTION_BREAK---" in full_text:
-                parts = full_text.split("---SECTION_BREAK---")
-                final_summary, final_key_points = parts[0].strip(), parts[1].strip()
-            elif "**CORE CONCEPT NOTES**" in full_text:
-                parts = full_text.split("**CORE CONCEPT NOTES**")
-                final_summary, final_key_points = parts[0].strip(), "**CORE CONCEPT NOTES**\n" + parts[1].strip()
-            else:
-                final_summary, final_key_points = full_text, "AI generated common study notes within the summary above."
+            final_summary, final_key_points = parse_intel_sections(full_text)
 
         # 3. Long Document Processing (Sequential Map-Reduce)
         else:
@@ -230,15 +252,7 @@ Section Content:
                 
                 chunk_resp = call_groq_with_retries(messages, model=LLM_MODEL_INTEL, temperature=0.3)
                 
-                if "---SECTION_BREAK---" in chunk_resp:
-                    parts = chunk_resp.split("---SECTION_BREAK---")
-                    cs, ck = parts[0].strip(), parts[1].strip()
-                elif "**KEY POINTS**" in chunk_resp:
-                    parts = chunk_resp.split("**KEY POINTS**")
-                    cs, ck = parts[0].strip(), "**KEY POINTS**\n" + parts[1].strip()
-                else:
-                    cs, ck = chunk_resp, "Refer to the summary above."
-                    
+                cs, ck = parse_intel_sections(chunk_resp)
                 chunk_summaries.append(cs)
                 chunk_key_points.append(ck)
                 
@@ -373,15 +387,7 @@ Content:
             full_text = await call_groq_async_with_retries(messages, model=LLM_MODEL_INTEL, temperature=0.3)
             await update_progress(80, "Parsing intelligence output...")
             
-            # Parse output
-            if "---SECTION_BREAK---" in full_text:
-                parts = full_text.split("---SECTION_BREAK---")
-                final_summary, final_key_points = parts[0].strip(), parts[1].strip()
-            elif "**CORE CONCEPT NOTES**" in full_text:
-                parts = full_text.split("**CORE CONCEPT NOTES**")
-                final_summary, final_key_points = parts[0].strip(), "**CORE CONCEPT NOTES**\n" + parts[1].strip()
-            else:
-                final_summary, final_key_points = full_text, "AI generated common study notes within the summary above."
+            final_summary, final_key_points = parse_intel_sections(full_text)
 
         # 3. Long Document Processing (Parallel Map-Reduce with Semaphore)
         else:
@@ -396,15 +402,13 @@ Content:
                 chunks = chunks[:MAX_DOCUMENT_CHUNKS]
                 
             num_chunks = len(chunks)
-            await update_progress(15, f"Segmented into {num_chunks} thematic chunks. Launching concurrent summaries...")
+            await update_progress(15, f"Segmented into {num_chunks} thematic chunks. Launching analysis...")
             
-            # Map Phase: process chunks in parallel using semaphore
-            # Concurrency limit = 3 to respect Groq rate limits (RPM/TPM)
-            sem = asyncio.Semaphore(3)
-            completed_chunks = 0
+            # Map Phase: process chunks with concurrency limit = 1 to respect Groq 8000 TPM limit
+            chunk_summaries = []
+            chunk_key_points = []
             
-            async def process_chunk_task(idx, chunk):
-                nonlocal completed_chunks
+            for idx, chunk in enumerate(chunks):
                 chunk_prompt = f"""Please analyze this section of an academic document and extract:
 1. **SUMMARY**: A brief, concise overview of this section.
 2. **KEY POINTS**: A detailed bulleted list of key study concepts, definitions, formulas, or key arguments.
@@ -418,30 +422,19 @@ Section Content:
                     {"role": "user", "content": chunk_prompt}
                 ]
                 
-                resp = await call_groq_async_with_retries(messages, model=LLM_MODEL_INTEL, temperature=0.3, semaphore=sem)
+                resp = await call_groq_async_with_retries(messages, model=LLM_MODEL_INTEL, temperature=0.3)
+                cs, ck = parse_intel_sections(resp)
+                chunk_summaries.append(cs)
+                chunk_key_points.append(ck)
                 
-                completed_chunks += 1
-                # Progress ranges from 20% to 70% during chunk processing
-                prog = 20 + int((completed_chunks / num_chunks) * 50)
-                await update_progress(prog, f"Summarized segments: {completed_chunks}/{num_chunks}...")
+                prog = 20 + int(((idx + 1) / num_chunks) * 50)
+                await update_progress(prog, f"Summarized segments: {idx + 1}/{num_chunks}...")
                 
-                if "---SECTION_BREAK---" in resp:
-                    parts = resp.split("---SECTION_BREAK---")
-                    return parts[0].strip(), parts[1].strip()
-                elif "**KEY POINTS**" in resp:
-                    parts = resp.split("**KEY POINTS**")
-                    return parts[0].strip(), "**KEY POINTS**\n" + parts[1].strip()
-                else:
-                    return resp, "Refer to the summary above."
-
-            # Run parallel map tasks
-            tasks = [process_chunk_task(i, chunk) for i, chunk in enumerate(chunks)]
-            results = await asyncio.gather(*tasks)
-            
-            chunk_summaries = [r[0] for r in results]
-            chunk_key_points = [r[1] for r in results]
+                if idx < num_chunks - 1:
+                    await asyncio.sleep(REQUEST_DELAY)
             
             # Reduce Phase: Synthesize final outputs
+            await asyncio.sleep(1.0)
             await update_progress(75, "Synthesizing final Executive Summary...")
             combined_summaries = "\n\n".join([f"### Section {i+1} Summary:\n{s}" for i, s in enumerate(chunk_summaries)])
             summary_synthesis_prompt = f"""You are a highly capable AI Academic Assistant.

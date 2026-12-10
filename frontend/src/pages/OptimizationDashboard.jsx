@@ -103,9 +103,98 @@ const OptimizationDashboard = () => {
       setAlgorithms(algoRes.data.algorithms || [])
       setAvailableDocs(docRes.data.documents || [])
       setActiveConfig(cfgRes.data)
-      setExperimentsList(expRes.data.experiments || [])
+      const exps = expRes.data.experiments || []
+      setExperimentsList(exps)
+      
+      // Auto-load latest experiment if exists so dashboard is never blank
+      if (exps.length > 0) {
+        try {
+          const latestId = exps[0].id
+          const detRes = await axios.get(`${API_BASE}/api/optimization/experiments/${latestId}`)
+          const data = detRes.data
+          setLatestResult({
+            algorithm: data.algorithm,
+            best_parameters: data.parameters,
+            best_fitness: data.best_fitness,
+            metrics: data.metrics,
+            convergence_history: data.convergence_history || [],
+            diversity_history: data.diversity_history || [],
+            pareto_front: data.pareto_front || null,
+            experiment_id: data.id,
+            premature_convergence_detected: (data.notes || "").includes("True")
+          })
+          if (data.statistical_summary) {
+            setStatisticalResult(data.statistical_summary)
+          }
+        } catch (e) {
+          console.error("Failed auto-loading latest experiment", e)
+        }
+      }
     } catch (err) {
       console.error("Failed loading optimization metadata", err)
+    }
+  }
+
+  const loadExperimentIntoRunner = async (expId) => {
+    try {
+      const res = await axios.get(`${API_BASE}/api/optimization/experiments/${expId}`)
+      const data = res.data
+      setLatestResult({
+        algorithm: data.algorithm,
+        best_parameters: data.parameters,
+        best_fitness: data.best_fitness,
+        metrics: data.metrics,
+        convergence_history: data.convergence_history || [],
+        diversity_history: data.diversity_history || [],
+        pareto_front: data.pareto_front || null,
+        experiment_id: data.id,
+        premature_convergence_detected: (data.notes || "").includes("True")
+      })
+      if (data.statistical_summary) {
+        setStatisticalResult(data.statistical_summary)
+      } else {
+        setStatisticalResult(null)
+      }
+      const name = (data.algorithm || "").toLowerCase()
+      if (name.includes("baseline")) setSelectedAlgo("baseline")
+      else if (name.includes("genetic") || name === "ga") setSelectedAlgo("ga")
+      else if (name.includes("particle") || name === "pso") setSelectedAlgo("pso")
+      else if (name.includes("grey wolf") || name === "gwo") setSelectedAlgo("gwo")
+      else if (name.includes("nsga")) setSelectedAlgo("nsga2")
+      else if (name.includes("hybrid")) setSelectedAlgo("hybrid")
+      
+      setActiveTab("runner")
+    } catch (err) {
+      console.error("Failed loading experiment into runner", err)
+    }
+  }
+
+  const handleSelectAlgo = async (algoKey) => {
+    setSelectedAlgo(algoKey)
+    let exps = experimentsList
+    try {
+      if (!exps || exps.length === 0) {
+        const res = await axios.get(`${API_BASE}/api/optimization/experiments`)
+        exps = res.data.experiments || []
+        setExperimentsList(exps)
+      }
+    } catch (e) {
+      console.error("Failed fetching experiments in select", e)
+    }
+
+    const match = exps.find(e => {
+      const a = (e.algorithm || "").toLowerCase()
+      if (algoKey === "baseline") return a.includes("baseline")
+      if (algoKey === "ga") return (a.includes("genetic") || a === "ga") && !a.includes("hybrid") && !a.includes("nsga")
+      if (algoKey === "pso") return (a.includes("particle") || a === "pso") && !a.includes("hybrid")
+      if (algoKey === "gwo") return a.includes("grey wolf") || a === "gwo"
+      if (algoKey === "nsga2") return a.includes("nsga")
+      if (algoKey === "hybrid") return a.includes("hybrid")
+      return false
+    })
+
+    if (match) {
+      loadExperimentIntoRunner(match.id)
     }
   }
 
@@ -151,6 +240,15 @@ const OptimizationDashboard = () => {
     setRunProgress(15)
     setStatusMessage(`Initializing ${selectedAlgo.toUpperCase()} population and search bounds...`)
     
+    const ticker = setInterval(() => {
+      setRunProgress(prev => {
+        if (prev < 45) return prev + 15
+        if (prev < 80) return prev + 10
+        if (prev < 95) return prev + 3
+        return prev
+      })
+    }, 250)
+
     try {
       const algoParams = {}
       if (selectedAlgo === "ga" || selectedAlgo === "nsga2" || selectedAlgo === "hybrid") {
@@ -169,7 +267,6 @@ const OptimizationDashboard = () => {
 
       if (isMultiRun) {
         setStatusMessage(`Executing ${numRuns} stochastic runs with randomized seeds...`)
-        setRunProgress(40)
         const res = await axios.post(`${API_BASE}/api/optimization/statistical`, {
           algorithm: selectedAlgo,
           num_runs: numRuns,
@@ -178,13 +275,13 @@ const OptimizationDashboard = () => {
           random_seed: randomSeed,
           document_filename: selectedDoc || undefined
         })
+        clearInterval(ticker)
         setRunProgress(100)
         setStatisticalResult(res.data)
         setLatestResult(res.data.best_run)
         setStatusMessage(`Completed ${numRuns} runs for ${res.data.algorithm}!`)
       } else {
         setStatusMessage(`Evaluating iterative generations across vector retrieval space...`)
-        setRunProgress(45)
         const res = await axios.post(`${API_BASE}/api/optimization/run`, {
           algorithm: selectedAlgo,
           population_size: popSize,
@@ -193,6 +290,7 @@ const OptimizationDashboard = () => {
           document_filename: selectedDoc || undefined,
           algo_params: algoParams
         })
+        clearInterval(ticker)
         setRunProgress(100)
         setLatestResult(res.data)
         setStatisticalResult(null)
@@ -200,6 +298,7 @@ const OptimizationDashboard = () => {
       }
       fetchExperiments()
     } catch (err) {
+      clearInterval(ticker)
       console.error("Optimization failed", err)
       setStatusMessage("Optimization execution failed. Please verify the backend logs.")
     } finally {
@@ -605,7 +704,7 @@ const OptimizationDashboard = () => {
                 <label className="text-xs font-bold text-slate-700 block">Select Algorithm</label>
                 <select
                   value={selectedAlgo}
-                  onChange={(e) => setSelectedAlgo(e.target.value)}
+                  onChange={(e) => handleSelectAlgo(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-primary/20 outline-none"
                 >
                   <option value="baseline">Baseline (Manual Default)</option>
@@ -615,6 +714,31 @@ const OptimizationDashboard = () => {
                   <option value="nsga2">NSGA-II (Multi-Objective)</option>
                   <option value="hybrid">Hybrid GA + PSO</option>
                 </select>
+
+                {/* Quick algorithm clickable pill badges */}
+                <div className="flex flex-wrap gap-1.5 pt-1.5">
+                  {[
+                    { id: "baseline", label: "Baseline" },
+                    { id: "ga", label: "GA" },
+                    { id: "pso", label: "PSO" },
+                    { id: "gwo", label: "GWO" },
+                    { id: "nsga2", label: "NSGA-II" },
+                    { id: "hybrid", label: "Hybrid" }
+                  ].map(pill => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => handleSelectAlgo(pill.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                        selectedAlgo === pill.id
+                          ? "bg-slate-900 text-white shadow-sm"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Target Document */}
@@ -1117,12 +1241,35 @@ const OptimizationDashboard = () => {
                           <td className="font-bold text-emerald-600">{r.best_fitness.toFixed(4)}</td>
                           <td className="text-slate-400">{r.runtime_seconds}s</td>
                           <td>
-                            <button
-                              onClick={() => applyParametersToAssistant(r.best_parameters, r.algorithm)}
-                              className="text-primary hover:text-primary-dark font-bold font-sans text-[11px] underline"
-                            >
-                              Apply
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => {
+                                  setLatestResult({
+                                    algorithm: r.algorithm,
+                                    best_parameters: r.best_parameters,
+                                    best_fitness: r.best_fitness,
+                                    metrics: {
+                                      retrieval_quality: r.retrieval_quality,
+                                      latency_ms: r.latency_ms,
+                                      estimated_tokens: r.estimated_tokens
+                                    },
+                                    convergence_history: r.convergence_history || [],
+                                    diversity_history: r.diversity_history || [],
+                                    pareto_front: r.pareto_front || null
+                                  })
+                                  setActiveTab("runner")
+                                }}
+                                className="bg-primary/10 text-primary hover:bg-primary hover:text-white px-2.5 py-1 rounded-lg font-bold font-sans text-[11px] transition-all"
+                              >
+                                Inspect
+                              </button>
+                              <button
+                                onClick={() => applyParametersToAssistant(r.best_parameters, r.algorithm)}
+                                className="text-emerald-600 hover:text-emerald-700 font-bold font-sans text-[11px]"
+                              >
+                                Apply
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1330,6 +1477,13 @@ const OptimizationDashboard = () => {
                       </td>
                       <td>
                         <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => loadExperimentIntoRunner(exp.id)}
+                            className="bg-primary/10 text-primary hover:bg-primary hover:text-white px-2.5 py-1 rounded-lg font-bold font-sans text-[11px] transition-all"
+                            title="Inspect in Runner View"
+                          >
+                            View
+                          </button>
                           <button
                             onClick={() => applyParametersToAssistant(exp.parameters, exp.algorithm)}
                             className="text-emerald-600 hover:text-emerald-700 font-bold font-sans text-[11px]"

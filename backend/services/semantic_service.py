@@ -1,15 +1,36 @@
-from sentence_transformers import SentenceTransformer, util
-import torch
+import numpy as np
 
-# Load a lightweight, high-performance model suitable for semantic analysis
-# 'all-MiniLM-L6-v2' is efficient and yields good results for paragraph similarity.
-model = SentenceTransformer('all-MiniLM-L6-v2')
+_model = None
+
+def get_semantic_model():
+    """Lazy load embedding model with fallback so startup never fails."""
+    global _model
+    if _model is None:
+        try:
+            from sentence_transformers import SentenceTransformer
+            _model = SentenceTransformer('all-MiniLM-L6-v2')
+        except Exception as e:
+            print(f"--- Warning: SemanticService fallback due to: {e} ---")
+            from utils.text_chunker import TFIDFEmbeddingFallback
+            _model = TFIDFEmbeddingFallback()
+    return _model
 
 def get_similarity_score(p1: str, p2: str):
     """Computes cosine similarity between two paragraphs."""
-    embeddings = model.encode([p1, p2], convert_to_tensor=True)
-    cosine_scores = util.cos_sim(embeddings[0], embeddings[1])
-    return float(cosine_scores[0][0])
+    try:
+        model = get_semantic_model()
+        embeddings = model.encode([p1, p2])
+        if hasattr(embeddings, 'cpu'):
+            embeddings = embeddings.cpu().numpy()
+        e1, e2 = np.array(embeddings[0]), np.array(embeddings[1])
+        dot = np.dot(e1, e2)
+        n1, n2 = np.linalg.norm(e1), np.linalg.norm(e2)
+        if n1 > 0 and n2 > 0:
+            return float(dot / (n1 * n2))
+        return 0.0
+    except Exception as e:
+        print(f"Error computing semantic score: {e}")
+        return 0.5
 
 def analyze_semantic_meaning(p1: str, p2: str):
     """Determines if two paragraphs have the same semantic meaning."""

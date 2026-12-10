@@ -124,11 +124,35 @@ Discovered parameters directly govern the AI Academic Assistant's active retriev
 ## 🚀 Quick Start Guide
 
 ### 1. Prerequisites
+- Git
 - Node.js v18+
 - Python 3.10+
-- Groq API Key
+- Groq API Key (for live LLM Q&A, quiz, flashcard, and document intelligence features)
 
-### 2. Backend Setup
+### 2. Clone & Environment Configuration
+```bash
+git clone https://github.com/JapujiKaurMinhas/Academic-Assistant-Research-Project.git
+cd Academic-Assistant-Research-Project
+```
+
+Create `backend/.env` from `backend/.env.example`:
+```powershell
+# Windows (PowerShell)
+Copy-Item backend\.env.example backend\.env
+```
+```bash
+# Linux/macOS
+cp backend/.env.example backend/.env
+```
+Edit `backend/.env` and set your actual `GROQ_API_KEY`:
+```env
+GROQ_API_KEY=your_groq_api_key_here
+DATABASE_URL=sqlite:///./academic_assistant.db
+ALLOWED_ORIGINS=http://localhost:5173
+PORT=8000
+```
+
+### 3. Backend Setup
 ```bash
 cd backend
 python -m venv venv
@@ -137,9 +161,9 @@ venv\Scripts\activate          # On Windows
 pip install -r requirements.txt
 python main.py
 ```
-*API will run on `http://localhost:8000` (`/docs` for Swagger UI).*
+*API will run on `http://localhost:8000` (`/docs` for Swagger UI). The SQLite database (`academic_assistant.db`) and `uploads/` folder are created automatically on startup/upload.*
 
-### 3. Frontend Setup
+### 4. Frontend Setup
 ```bash
 cd frontend
 npm install
@@ -147,10 +171,18 @@ npm run dev
 ```
 *Web app will run on `http://localhost:5173`.*
 
-### 4. Running the Optimization Test Suite
+### 5. Running Tests & Reproducing Research Artifacts
 ```bash
 cd backend
 venv\Scripts\python -m pytest tests/test_optimization.py -v
+```
+To regenerate experiment results, publication figures, and the `.docx` research paper:
+```bash
+cd backend
+venv\Scripts\python run_full_paper_experiments.py
+venv\Scripts\python optimization/calculate_significance.py
+venv\Scripts\python generate_paper_figures.py
+venv\Scripts\python generate_research_paper_docx.py
 ```
 
 ---

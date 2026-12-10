@@ -4,6 +4,7 @@ groq
 sentence-transformers
 torch
 scikit-learn
+scipy
 numpy
 pandas
 PyPDF2
@@ -11,3 +12,7 @@ python-dotenv
 sqlmodel
 aiofiles
 python-multipart
+youtube-transcript-api
+matplotlib
+python-docx
+pytest

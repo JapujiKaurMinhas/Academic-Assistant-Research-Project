@@ -41,7 +41,25 @@ const Upload = () => {
 
   useEffect(() => {
     const saved = localStorage.getItem('last_doc_intel')
-    if (saved) setUploadResults(JSON.parse(saved))
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved)
+        const summaryText = parsed?.summary || ""
+        const isError = summaryText.includes("413") || 
+                        summaryText.includes("Error code") || 
+                        summaryText.includes("Error generating intellect") ||
+                        summaryText.includes("rate_limit_exceeded") ||
+                        (parsed?.key_points || "").includes("Please try again later")
+        if (!isError && summaryText) {
+          setUploadResults(parsed)
+          if (parsed.filename) setSelectedDoc(parsed.filename)
+        } else {
+          localStorage.removeItem('last_doc_intel')
+        }
+      } catch (e) {
+        localStorage.removeItem('last_doc_intel')
+      }
+    }
     fetchDocs()
   }, [])
 
@@ -105,9 +123,12 @@ const Upload = () => {
   }, [])
 
   const handleFiles = (newFiles) => {
-    const validFiles = newFiles.filter(f => f.type === 'application/pdf' || f.name.endsWith('.pdf'))
+    const validFiles = newFiles.filter(f => {
+      const name = f.name.toLowerCase()
+      return f.type === 'application/pdf' || name.endsWith('.pdf') || name.endsWith('.txt') || name.endsWith('.md')
+    })
     if (validFiles.length < newFiles.length) {
-        alert("Only PDF files are supported for now.")
+        alert("Supported file formats: PDF (.pdf), Text (.txt), and Markdown (.md).")
     }
     setFiles(prev => [...prev, ...validFiles])
   }
@@ -191,17 +212,40 @@ const Upload = () => {
     }
   }
 
+  const handleSelectDoc = async (docName) => {
+    setSelectedDoc(docName)
+    if (!docName) return
+    
+    // Attempt to load pre-cached notes
+    try {
+      const res = await axios.get(`${API_BASE}/api/document/notes?filename=${encodeURIComponent(docName)}`)
+      if (res.data && (res.data.summary || res.data.key_points)) {
+        const s = res.data.summary || ""
+        const isError = s.includes("413") || s.includes("Error code") || s.includes("Error generating intellect")
+        if (!isError) {
+          setUploadResults(res.data)
+          localStorage.setItem('last_doc_intel', JSON.stringify(res.data))
+          setStatus({ message: `Loaded AI study notes for "${docName}".`, type: "success" })
+          return
+        }
+      }
+    } catch (err) {
+      // Notes not cached yet, prompt to generate
+      setStatus({ message: `Selected "${docName}". Click "Generate Notes" to run AI synthesis.`, type: "loading" })
+    }
+  }
+
   const generateExistingNotes = async () => {
-    if (!selectedDoc) return
+    const docTarget = selectedDoc || uploadResults?.filename
+    if (!docTarget) return
 
     setUploading(true)
     setProgressPercent(0)
     setProgressPhase("Enqueuing document...")
-    setStatus({ message: "Neural Engine: Extracting semantics & generating study insights...", type: "loading" })
-    setUploadResults(null)
+    setStatus({ message: `Neural Engine: Extracting semantics & generating study insights for "${docTarget}"...`, type: "loading" })
     
     try {
-      const response = await axios.get(`${API_BASE}/api/document/intel?filename=${encodeURIComponent(selectedDoc)}`)
+      const response = await axios.get(`${API_BASE}/api/document/intel?filename=${encodeURIComponent(docTarget)}`)
       const { task_id } = response.data
       
       const result = await new Promise((resolve, reject) => {
@@ -229,8 +273,9 @@ const Upload = () => {
       })
       
       setUploadResults(result)
+      setSelectedDoc(docTarget)
       localStorage.setItem('last_doc_intel', JSON.stringify(result))
-      setStatus({ message: "Neural Analysis Complete! Documents are now indexed and AI insights are ready.", type: "success" })
+      setStatus({ message: `Neural Analysis Complete! Documents are now indexed and AI insights are ready for "${docTarget}".`, type: "success" })
     } catch (err) {
       console.error("Intel Error", err)
       let msg = "Neural Error: Connection timed out or server rejected the request."
@@ -323,7 +368,7 @@ const Upload = () => {
                 <div className="w-full max-w-sm mb-6 flex bg-white/50 border border-slate-200 rounded-2xl p-2 items-center shadow-sm relative z-20">
                    <select 
                      value={selectedDoc}
-                     onChange={(e) => setSelectedDoc(e.target.value)}
+                     onChange={(e) => handleSelectDoc(e.target.value)}
                      className="w-full bg-transparent border-none text-sm text-slate-700 font-bold focus:ring-0 outline-none"
                    >
                      <option value="">-- Choose Existing Material --</option>
@@ -336,7 +381,7 @@ const Upload = () => {
                      disabled={!selectedDoc || uploading}
                      className="ml-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50 whitespace-nowrap"
                    >
-                     Regenerate
+                     {uploadResults ? "Regenerate" : "Generate"}
                    </button>
                    <button
                      onClick={() => deleteDocument(selectedDoc)}
@@ -355,15 +400,18 @@ const Upload = () => {
                 </div>
                 
                 <h3 className="text-xl font-black text-slate-800 mb-1 tracking-tight">Drop Materials</h3>
-                <p className="text-slate-400 max-w-xs text-xs font-medium mb-6">Drag and drop PDFs or click to browse.</p>
+                <p className="text-slate-400 max-w-xs text-xs font-medium mb-6">Drag and drop PDF, TXT, or MD notes, or click to browse.</p>
                 
                 <input 
                   type="file" 
                   multiple 
-                  accept=".pdf"
+                  accept=".pdf,.txt,.md"
                   className="hidden" 
                   id="fileInput" 
-                  onChange={(e) => handleFiles(Array.from(e.target.files))}
+                  onChange={(e) => {
+                    handleFiles(Array.from(e.target.files))
+                    e.target.value = ''
+                  }}
                 />
                 <label 
                   htmlFor="fileInput"
@@ -408,6 +456,47 @@ const Upload = () => {
                 animate={{ opacity: 1, scale: 1 }}
                 className="space-y-8"
               >
+                {/* Active Document Top Action Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-primary/10 rounded-xl text-primary">
+                      <FileText size={20} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Active Document Notes</p>
+                      <h4 className="text-sm font-bold text-slate-800">{uploadResults.filename || selectedDoc || "Study Notes"}</h4>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select 
+                      value={selectedDoc || uploadResults.filename || ""}
+                      onChange={(e) => handleSelectDoc(e.target.value)}
+                      className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-primary/20"
+                    >
+                      <option value="">-- Switch Document --</option>
+                      {availableDocs.map((doc, idx) => (
+                        <option key={idx} value={doc.filename}>{doc.filename}</option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={generateExistingNotes}
+                      disabled={uploading}
+                      className="bg-emerald-500 hover:bg-emerald-600 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+                      title="Regenerate notes with AI"
+                    >
+                      {uploading ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
+                      Regenerate
+                    </button>
+                    <button 
+                      onClick={() => { setUploadResults(null); setSelectedDoc(""); localStorage.removeItem('last_doc_intel'); }}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                    >
+                      <Plus size={13} />
+                      Upload New
+                    </button>
+                  </div>
+                </div>
+
                 {/* AI Summary Section */}
                 <div className="bg-white rounded-[2.5rem] p-8 border border-slate-100 shadow-xl relative overflow-hidden group">
                   <div className="absolute top-0 right-0 p-8 text-primary/10 -rotate-12 group-hover:rotate-0 transition-transform duration-700">
@@ -580,13 +669,13 @@ const Upload = () => {
 
             <div className="mt-12 space-y-4">
                 <button 
-                  onClick={uploadAll}
-                  disabled={files.length === 0 || uploading}
+                  onClick={files.length > 0 ? uploadAll : generateExistingNotes}
+                  disabled={(files.length === 0 && !selectedDoc && !uploadResults?.filename) || uploading}
                   className="w-full h-14 bg-slate-900 text-white rounded-2xl font-black uppercase tracking-widest text-xs flex items-center justify-center gap-3 shadow-2xl shadow-slate-900/40 hover:bg-slate-800 transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100 relative group overflow-hidden"
                 >
                     <div className="absolute top-0 -left-full w-full h-full bg-gradient-to-r from-transparent via-white/10 to-transparent group-hover:left-full transition-all duration-1000"></div>
                     {uploading ? <Loader2 size={18} className="animate-spin" /> : <Zap size={18} className="text-primary" />}
-                    Generate AI Study Notes
+                    {files.length > 0 ? `Generate Notes (${files.length} file${files.length > 1 ? 's' : ''})` : (selectedDoc || uploadResults?.filename) ? `Regenerate Notes for ${(selectedDoc || uploadResults?.filename).substring(0, 16)}...` : "Generate AI Study Notes"}
                 </button>
                 <div className="p-4 bg-primary/10 rounded-2xl border border-primary/10">
                     <p className="text-[10px] text-primary font-bold uppercase tracking-widest mb-1 leading-tight flex items-center gap-1.5"><ShieldCheck size={10} /> Neural Precision Active</p>

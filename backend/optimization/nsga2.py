@@ -146,12 +146,13 @@ class NSGA2Optimizer(BaseOptimizer):
             quality = round(-ind.objectives[0], 4)
             latency = round(ind.objectives[1], 1)
             tokens = int(ind.objectives[2])
+            cd = 999.0 if (np.isinf(ind.crowding_distance) or ind.crowding_distance > 999.0) else round(ind.crowding_distance, 4)
             pareto_front.append({
                 "parameters": self.space.to_dict(ind.vector),
                 "quality": quality,
                 "latency_ms": latency,
                 "tokens": tokens,
-                "crowding_distance": round(ind.crowding_distance, 4),
+                "crowding_distance": cd,
                 "metrics": ind.metrics
             })
 
